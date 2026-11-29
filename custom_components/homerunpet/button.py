@@ -29,6 +29,7 @@ class HomerunButtonEntityDescription(ButtonEntityDescription):
     service_id: str = ""
     params: Dict[str, Any] = None
     maintenance_item: str = ""
+    legacy_event_key: str = ""
 
 
 BUTTON_DESCRIPTIONS: List[HomerunButtonEntityDescription] = [
@@ -51,6 +52,7 @@ BUTTON_DESCRIPTIONS: List[HomerunButtonEntityDescription] = [
         name="粮桶已清洗",
         service_id="",
         maintenance_item="feeder_fault_msg_granary_cleaning",
+        legacy_event_key="message_grainBucketCleaning",
         entity_category=EntityCategory.CONFIG,
         icon="mdi:bucket-outline",
     ),
@@ -59,6 +61,7 @@ BUTTON_DESCRIPTIONS: List[HomerunButtonEntityDescription] = [
         name="红外镜头已擦拭",
         service_id="",
         maintenance_item="feeder_fault_msg_infrared_wipe",
+        legacy_event_key="message_InfraredWipingOfGrainOutlet",
         entity_category=EntityCategory.CONFIG,
         icon="mdi:eye-check-outline",
     ),
@@ -207,6 +210,14 @@ class HomerunButton(HomerunBaseEntity, ButtonEntity):
         if maint:
             set_day = int(maint.get("set_day") or maint.get("max_day") or 30)
             await self.coordinator.async_reset_maintenance(self.serial, item, set_day)
+            # The app's "used for N days" reminders come from the legacy list.
+            if self.entity_description.legacy_event_key:
+                try:
+                    await self.coordinator.async_reset_legacy_maintenance(
+                        self.serial, self.entity_description.legacy_event_key
+                    )
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.warning("Legacy maintenance reset failed: %s", err)
             await self.coordinator.async_request_refresh()
             return
 

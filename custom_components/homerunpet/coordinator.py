@@ -238,6 +238,14 @@ class HomerunDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Dict[str, Any
             await self._async_reauth()
             return await self.client.async_reset_maintenance(device_serial, item, set_day)
 
+    async def async_reset_legacy_maintenance(self, device_serial: str, event_key: str) -> bool:
+        """Reset a legacy maintenance item with automatic re-auth."""
+        try:
+            return await self.client.async_reset_legacy_maintenance(device_serial, event_key)
+        except HomerunAuthError:
+            await self._async_reauth()
+            return await self.client.async_reset_legacy_maintenance(device_serial, event_key)
+
     async def async_invoke_service(
         self, device_serial: str, service_id: str, params: Optional[Dict[str, Any]] = None
     ) -> bool:

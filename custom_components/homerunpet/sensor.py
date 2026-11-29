@@ -52,8 +52,9 @@ def _parse_plan(raw: Any) -> Optional[Dict[str, Any]]:
     """Decode a feed plan string such as "S17f08000100E".
 
     Layout (from the official app's HrFeedPlanUtils): "S" + enabled flag +
-    2-hex weekday cycle + HHMM in UTC + 2-hex portion + 2-hex second-silo
-    portion + "E".
+    2-hex weekday cycle + HHMM + 2-hex portion + 2-hex second-silo portion +
+    "E". The HHMM is the wall-clock time the feeder dispenses at: the app
+    labels it UTC, but feeding records confirm it runs at that local time.
     """
     if not isinstance(raw, str) or len(raw) < 13 or raw[0] != "S" or raw[-1] != "E":
         return None
@@ -64,17 +65,13 @@ def _parse_plan(raw: Any) -> Optional[Dict[str, Any]]:
         portion2 = int(raw[10:12], 16)
     except ValueError:
         return None
-    now_utc = dt_util.utcnow()
-    at_utc = now_utc.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    local = dt_util.as_local(at_utc)
     return {
         "enabled": raw[1] == "1",
-        "time": local.strftime("%H:%M"),
-        "time_utc": f"{hour:02d}:{minute:02d}",
+        "time": f"{hour:02d}:{minute:02d}",
         "portion": portion,
         "portion_2": portion2,
         "repeat": "每天" if cycle == 0x7F else ("单次" if cycle in (0, 1) else f"0x{cycle:02x}"),
-        "_utc_hm": (hour, minute),
+        "_hm": (hour, minute),
     }
 
 
@@ -90,10 +87,10 @@ def _next_feed(p: Dict[str, Any]) -> Optional[datetime]:
     plan = _parse_plan(p.get("next_feed_plan"))
     if not plan:
         return None
-    hour, minute = plan["_utc_hm"]
-    now_utc = dt_util.utcnow()
-    at = now_utc.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if at <= now_utc:
+    hour, minute = plan["_hm"]
+    now = dt_util.now()
+    at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if at <= now:
         at += timedelta(days=1)
     return at
 

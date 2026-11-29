@@ -882,6 +882,15 @@ class HomerunApiClient:
         )
         return True
 
+    async def async_reset_legacy_maintenance(self, device_serial: str, event_key: str) -> bool:
+        """Reset an item in the legacy maintenance list (drives the app's
+        "used for N days" cleaning reminders)."""
+        await self._request_legacy(
+            "/app/v1/devicesMaintenance/rest",
+            {"deviceSerial": device_serial, "eventKey": event_key},
+        )
+        return True
+
     async def async_get_device_dynamics(
         self, device_serial: str, do_date: str, page: int = 1, limit: int = 50
     ) -> List[Dict[str, Any]]:
