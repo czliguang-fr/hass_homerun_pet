@@ -794,6 +794,28 @@ class HomerunApiClient:
         """Invoke a device action service (e.g. remote_feed, remote_clean, filter_reset)."""
         _LOGGER.debug("Invoking service %s on %s with %s", service_id, device_serial, params)
 
+        # Modern app API first (what the v2 / international apps use):
+        # POST /v1/devices/{SERIAL}/service/{identifier} with {"data": {...}}.
+        modern_params: Dict[str, Any] = dict(params or {})
+        if service_id == "remote_feed":
+            modern_params["portion"] = int(modern_params.get("portion", 1))
+        try:
+            await self._request_app(
+                "POST",
+                f"/v1/devices/{device_serial.upper()}/service/{service_id}",
+                {"data": modern_params},
+            )
+            return True
+        except HomerunAuthError:
+            raise
+        except Exception as err:
+            _LOGGER.debug(
+                "Modern service call %s failed for %s (%s), using OTAP control",
+                service_id,
+                device_serial,
+                err,
+            )
+
         otap_actions = {
             "remote_feed": ("ManualFeed", "PetFeederRes", "global"),
             "announce_feed_voice": ("PlayFeedAudio", "global", "customDomain"),
