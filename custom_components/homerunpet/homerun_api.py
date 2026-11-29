@@ -37,6 +37,13 @@ from .const import (
     OTAP_FALLBACK_COOLDOWN_SEC,
     REGION_CN,
     X_APPLICATION_ID,
+    REGION_EU_INTL,
+    INTL_APP_ID,
+    INTL_APP_SECRET,
+    INTL_X_APPLICATION_ID,
+    INTL_REGION_NAME,
+    INTL_COUNTRY_CODE,
+    INTL_LANG,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -89,7 +96,7 @@ def hash_password(password: str) -> str:
     return md5_hex[7:27]
 
 
-def param_sign(params: Dict[str, Any], timestamp: str) -> str:
+def param_sign(params: Dict[str, Any], timestamp: str, sign_key: str = APP_KEY) -> str:
     """Replicates com.homerunpet.engine.ApiClient.paramSign.
 
     TreeMap descending sort: key=value&... + appKey={APP_KEY}&timestamp={timestamp}
@@ -99,7 +106,7 @@ def param_sign(params: Dict[str, Any], timestamp: str) -> str:
     body_str = ""
     for k in sorted_keys:
         body_str += f"{k}={params[k]}&"
-    sign_str = f"{body_str}appKey={APP_KEY}&timestamp={timestamp}"
+    sign_str = f"{body_str}appKey={sign_key}&timestamp={timestamp}"
     return hashlib.sha256(sign_str.encode("utf-8")).hexdigest()
 
 
@@ -197,6 +204,11 @@ class HomerunApiClient:
         self._session = session
         self._close_session = False
         self._region = region
+        self._intl = region == REGION_EU_INTL
+        self._app_id = INTL_APP_ID if self._intl else APP_ID
+        self._legacy_sign_key = INTL_APP_SECRET if self._intl else APP_KEY
+        self._app_secret = INTL_APP_SECRET if self._intl else APP_SECRET
+        self._x_app_id = INTL_X_APPLICATION_ID if self._intl else X_APPLICATION_ID
         self._base_url = API_HOSTS.get(region, API_HOSTS[DEFAULT_REGION])
         self._app_base_url = APP_API_HOSTS.get(region, APP_API_HOSTS[DEFAULT_REGION])
         self._token = token
@@ -267,7 +279,7 @@ class HomerunApiClient:
         url = f"{self._base_url}{endpoint}"
 
         ts = str(int(time.time()))
-        sign = param_sign(params, ts)
+        sign = param_sign(params, ts, self._legacy_sign_key)
 
         payload = {
             "data": params,
@@ -280,6 +292,18 @@ class HomerunApiClient:
             "x-token": self._token or "",
             "x-lang": "zh_CN" if self._region == REGION_CN else "en_US",
         }
+        if self._intl:
+            # The international app's ApiInterceptor sends these on every legacy
+            # call; the server picks the signing secret from X-Application-Id.
+            headers.update({
+                "x-lang": INTL_LANG,
+                "X-Application-Id": self._x_app_id,
+                "X-Client-Platform": "Android",
+                "X-Client-App-Version": "3.6.13",
+                "X-Client-Device-Model": "HomeAssistant",
+                "X-Client-Device-Id": hashlib.md5(b"ha_homerun_intl").hexdigest(),
+                "Accept-Language": INTL_LANG,
+            })
 
         try:
             async with session.request(
@@ -347,7 +371,7 @@ class HomerunApiClient:
         )
         headers = {
             "Authorization": self._token or "",
-            "X-Application-Id": X_APPLICATION_ID,
+            "X-Application-Id": self._x_app_id,
             "X-Client-Platform": "Android",
             "X-Client-OS-Version": "Android",
             "X-Client-App-Version": "2.5.0",
@@ -358,7 +382,7 @@ class HomerunApiClient:
             "Accept-Language": "zh_CN" if self._region == REGION_CN else "en_US",
             "Content-Type": content_type,
             "X-Signature": hmac.new(
-                APP_SECRET.encode(), sign_payload.encode(), hashlib.sha256
+                self._app_secret.encode(), sign_payload.encode(), hashlib.sha256
             ).hexdigest(),
             "X-Sign-Timestamp": ts,
             "X-Sign-Nonce": nonce,
@@ -409,10 +433,10 @@ class HomerunApiClient:
         """Log in with phone number and password."""
         hashed_pwd = hash_password(password)
         data = {
-            "countryCode": country_code,
-            "region": "Asia" if country_code == "CN" else "Overseas",
-            "langType": "zh_CN" if country_code == "CN" else "en_US",
-            "appId": APP_ID,
+            "countryCode": INTL_COUNTRY_CODE if self._intl else country_code,
+            "region": INTL_REGION_NAME if self._intl else ("Asia" if country_code == "CN" else "Overseas"),
+            "langType": INTL_LANG if self._intl else ("zh_CN" if country_code == "CN" else "en_US"),
+            "appId": self._app_id,
             "areaCode": area_code,
             "phone": phone,
             "password": hashed_pwd,
@@ -433,10 +457,10 @@ class HomerunApiClient:
         """Log in with email address and password."""
         hashed_pwd = hash_password(password)
         data = {
-            "countryCode": country_code,
-            "region": "Asia" if country_code == "CN" else "Overseas",
-            "langType": "zh_CN" if country_code == "CN" else "en_US",
-            "appId": APP_ID,
+            "countryCode": INTL_COUNTRY_CODE if self._intl else country_code,
+            "region": INTL_REGION_NAME if self._intl else ("Asia" if country_code == "CN" else "Overseas"),
+            "langType": INTL_LANG if self._intl else ("zh_CN" if country_code == "CN" else "en_US"),
+            "appId": self._app_id,
             "email": email,
             "password": hashed_pwd,
             "deviceId": hashlib.md5(f"ha_{email}".encode()).hexdigest(),

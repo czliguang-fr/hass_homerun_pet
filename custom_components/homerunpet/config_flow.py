@@ -32,6 +32,7 @@ from .const import (
     REGION_CN,
     REGION_EU,
     REGION_US,
+    REGION_EU_INTL,
 )
 from .homerun_api import (
     HomerunApiClient,
@@ -169,6 +170,9 @@ class HomerunConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             ),
                             selector.SelectOptionDict(
                                 value=REGION_EU, label="欧洲及其他 (Europe / Global)"
+                            ),
+                            selector.SelectOptionDict(
+                                value=REGION_EU_INTL, label="欧洲 · Homerun Pet 国际版 App"
                             ),
                         ],
                         mode=selector.SelectSelectorMode.DROPDOWN,
@@ -436,6 +440,9 @@ class HomerunConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             ),
                             selector.SelectOptionDict(
                                 value=REGION_EU, label="欧洲及其他 (Europe / Global)"
+                            ),
+                            selector.SelectOptionDict(
+                                value=REGION_EU_INTL, label="欧洲 · Homerun Pet 国际版 App"
                             ),
                         ],
                         mode=selector.SelectSelectorMode.DROPDOWN,

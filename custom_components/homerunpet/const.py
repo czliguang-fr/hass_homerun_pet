@@ -27,11 +27,20 @@ EZ_TOKEN_IV: Final = "sD1N5TCa9BOYywAp"
 REGION_CN: Final = "CN"
 REGION_US: Final = "US"
 REGION_EU: Final = "EU"
+# Homerun Pet international app (com.homerun.petsmartinter3) accounts on the EU servers.
+REGION_EU_INTL: Final = "EU_INTL"
+INTL_APP_ID: Final = "53322784fb6c43a19a4f50662ecb852f"
+INTL_APP_SECRET: Final = "89d41a45fd652ff205b550ca8dfd07e1"
+INTL_X_APPLICATION_ID: Final = "a7a84fc90707952b42d7434b9ab78007"
+INTL_REGION_NAME: Final = "Europe"
+INTL_COUNTRY_CODE: Final = "FR"
+INTL_LANG: Final = "EN"
 
 API_HOSTS: Final = {
     REGION_CN: "https://api.homerunsmart.com",
     REGION_US: "https://usapi.homerunsmart.com",
     REGION_EU: "https://euapi.homerunsmart.com",
+    REGION_EU_INTL: "https://euapi.homerunsmart.com",
 }
 
 # Modern app API hosts used by the v2 Android app (HMAC-signed REST).
@@ -40,6 +49,7 @@ APP_API_HOSTS: Final = {
     REGION_CN: "https://app.homerunsmartapi.com",
     REGION_US: "https://us-app.homerunsmartapi.com",
     REGION_EU: "https://eu-app.homerunsmartapi.com",
+    REGION_EU_INTL: "https://eu-app.homerunsmartapi.com",
 }
 
 DEFAULT_REGION: Final = REGION_CN

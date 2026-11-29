@@ -52,6 +52,9 @@ A modern, full-featured Home Assistant custom component for **Homerunpet (霍曼
    - **Area Code**: Country / Dialing code (default `+86`).
    - **Username**: Your registered phone number or email address.
    - **Password**: Your Homerunpet account password.
+   - `Europe · Homerun Pet international app`: for accounts created in the **Homerun Pet** international
+     Android/iOS app (`com.homerun.petsmartinter3`). Uses the EU servers with that app's own `appId`,
+     signing secret and `X-Application-Id`; plain "Europe" returns *email not registered* / `app_param_sign_fail` for these accounts.
 4. If your account contains multiple family homes, select the family you wish to import.
 5. Click **Submit**. All smart devices bound to that home will be automatically discovered and configured!
 
