@@ -28,6 +28,7 @@ class HomerunButtonEntityDescription(ButtonEntityDescription):
 
     service_id: str = ""
     params: Dict[str, Any] = None
+    maintenance_item: str = ""
 
 
 BUTTON_DESCRIPTIONS: List[HomerunButtonEntityDescription] = [
@@ -41,8 +42,25 @@ BUTTON_DESCRIPTIONS: List[HomerunButtonEntityDescription] = [
         key="desiccant_reset",
         name="重置干燥剂",
         service_id="desiccant_reset",
+        maintenance_item="feeder_fault_msg_desiccant_info",
         entity_category=EntityCategory.CONFIG,
         icon="mdi:water-percent",
+    ),
+    HomerunButtonEntityDescription(
+        key="granary_cleaning_reset",
+        name="粮桶已清洗",
+        service_id="",
+        maintenance_item="feeder_fault_msg_granary_cleaning",
+        entity_category=EntityCategory.CONFIG,
+        icon="mdi:bucket-outline",
+    ),
+    HomerunButtonEntityDescription(
+        key="infrared_wipe_reset",
+        name="红外镜头已擦拭",
+        service_id="",
+        maintenance_item="feeder_fault_msg_infrared_wipe",
+        entity_category=EntityCategory.CONFIG,
+        icon="mdi:eye-check-outline",
     ),
     HomerunButtonEntityDescription(
         key="announce_feed_voice",
@@ -148,6 +166,9 @@ async def async_setup_entry(
                 elif desc.key == "remote_refill":
                     if "remote_refill" in model_services or "refill_remain_status" in props or "refill_remain_status" in model_props:
                         entities.append(HomerunButton(coordinator, serial, desc))
+                elif desc.maintenance_item and desc.key != "desiccant_reset":
+                    if desc.maintenance_item in (props.get("maintenances") or {}):
+                        entities.append(HomerunButton(coordinator, serial, desc))
                 elif desc.key == "filter_reset":
                     if "filter_reset" in model_services or "filter_life" in props or "filter_life" in model_props:
                         entities.append(HomerunButton(coordinator, serial, desc))
@@ -181,9 +202,19 @@ class HomerunButton(HomerunBaseEntity, ButtonEntity):
         service_id = self.entity_description.service_id
         params = self.entity_description.params or {}
 
+        item = self.entity_description.maintenance_item
+        maint = (self.properties.get("maintenances") or {}).get(item) if item else None
+        if maint:
+            set_day = int(maint.get("set_day") or maint.get("max_day") or 30)
+            await self.coordinator.async_reset_maintenance(self.serial, item, set_day)
+            await self.coordinator.async_request_refresh()
+            return
+
         # If it's remote_feed, check if user has set portion size in properties
         if service_id == "remote_feed":
-            portion = self.get_property("portion", 1)
+            portion = self.get_property(
+                "portion", self.coordinator.manual_portion.get(self.serial, 1)
+            )
             params = {"portion": int(portion)}
 
         await self.coordinator.async_invoke_service(

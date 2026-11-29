@@ -15,6 +15,7 @@ from homeassistant.const import PERCENTAGE, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import DOMAIN
 from .coordinator import HomerunDataUpdateCoordinator
@@ -122,7 +123,7 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class HomerunNumber(HomerunBaseEntity, NumberEntity):
+class HomerunNumber(HomerunBaseEntity, NumberEntity, RestoreEntity):
     """Representation of a Homerun number entity."""
 
     entity_description: HomerunNumberEntityDescription
@@ -137,9 +138,27 @@ class HomerunNumber(HomerunBaseEntity, NumberEntity):
         super().__init__(coordinator, serial, description.key)
         self.entity_description = description
 
+    def _is_local_portion(self) -> bool:
+        """Feeders like the PF20 take the portion only as a remote_feed input,
+        not as a stored device property, so keep the setting in Home Assistant."""
+        return self.entity_description.key == "portion" and "portion" not in self.properties
+
+    async def async_added_to_hass(self) -> None:
+        """Restore a locally kept portion setting after restart."""
+        await super().async_added_to_hass()
+        if self.entity_description.key == "portion":
+            last = await self.async_get_last_state()
+            if last and last.state not in (None, "unknown", "unavailable"):
+                try:
+                    self.coordinator.manual_portion.setdefault(self.serial, int(float(last.state)))
+                except ValueError:
+                    pass
+
     @property
     def native_value(self) -> Optional[float]:
         """Return the entity value."""
+        if self._is_local_portion():
+            return float(self.coordinator.manual_portion.get(self.serial, 1))
         val = self.entity_description.value_fn(self.properties)
         return float(val) if val is not None else None
 
@@ -147,6 +166,10 @@ class HomerunNumber(HomerunBaseEntity, NumberEntity):
         """Set new value."""
         prop_key = self.entity_description.property_key
         int_val = int(value)
+        if self._is_local_portion():
+            self.coordinator.manual_portion[self.serial] = int_val
+            self.async_write_ha_state()
+            return
         await self.coordinator.async_set_device_properties(
             self.serial, {prop_key: int_val}
         )

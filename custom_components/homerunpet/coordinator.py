@@ -53,6 +53,8 @@ class HomerunDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Dict[str, Any
         self.family_id = entry.data.get(CONF_FAMILY_ID)
         self.ez_token_data: Dict[str, Any] = {}
         self._devices_cache: Optional[List[Dict[str, Any]]] = None
+        # Portion setting kept in HA for feeders without a stored portion property.
+        self.manual_portion: Dict[str, int] = {}
         self._devices_fetched_at: float = 0.0
         self._device_details: Dict[str, Dict[str, Any]] = {}
 
@@ -177,15 +179,18 @@ class HomerunDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Dict[str, Any
             if details:
                 self._device_details[serial] = details
 
-        properties, exceptions = await asyncio.gather(
+        properties, exceptions, maintenances = await asyncio.gather(
             self.client.async_get_device_properties(serial),
             self.client.async_get_device_exceptions(serial),
+            self.client.async_get_maintenances(serial),
         )
 
         # Keep the server-provided, localized warning text. This is the same
         # list rendered by the official app's exception dialog.
         properties = dict(properties or {})
         properties["exception_messages"] = exceptions
+        if maintenances:
+            properties["maintenances"] = maintenances
 
         # The list API identifies the parent appliance, while the detail API
         # carries cameraList with the Ezviz child serial used by the official app.
@@ -224,6 +229,14 @@ class HomerunDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Dict[str, Any
 
         self.ez_token_data = token_data
         return token_data
+
+    async def async_reset_maintenance(self, device_serial: str, item: str, set_day: int) -> bool:
+        """Reset a maintenance counter with automatic re-auth on token expiration."""
+        try:
+            return await self.client.async_reset_maintenance(device_serial, item, set_day)
+        except HomerunAuthError:
+            await self._async_reauth()
+            return await self.client.async_reset_maintenance(device_serial, item, set_day)
 
     async def async_invoke_service(
         self, device_serial: str, service_id: str, params: Optional[Dict[str, Any]] = None

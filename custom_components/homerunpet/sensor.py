@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
+import math
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
@@ -22,6 +24,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import HomerunDataUpdateCoordinator
@@ -44,6 +47,68 @@ AIR_QUALITY_MAP = {
     2: "中 (Moderate)",
     3: "差 (Poor)",
 }
+
+def _parse_plan(raw: Any) -> Optional[Dict[str, Any]]:
+    """Decode a feed plan string such as "S17f08000100E".
+
+    Layout (from the official app's HrFeedPlanUtils): "S" + enabled flag +
+    2-hex weekday cycle + HHMM in UTC + 2-hex portion + 2-hex second-silo
+    portion + "E".
+    """
+    if not isinstance(raw, str) or len(raw) < 13 or raw[0] != "S" or raw[-1] != "E":
+        return None
+    try:
+        cycle = int(raw[2:4], 16)
+        hour, minute = int(raw[4:6]), int(raw[6:8])
+        portion = int(raw[8:10], 16)
+        portion2 = int(raw[10:12], 16)
+    except ValueError:
+        return None
+    now_utc = dt_util.utcnow()
+    at_utc = now_utc.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    local = dt_util.as_local(at_utc)
+    return {
+        "enabled": raw[1] == "1",
+        "time": local.strftime("%H:%M"),
+        "time_utc": f"{hour:02d}:{minute:02d}",
+        "portion": portion,
+        "portion_2": portion2,
+        "repeat": "每天" if cycle == 0x7F else ("单次" if cycle in (0, 1) else f"0x{cycle:02x}"),
+        "_utc_hm": (hour, minute),
+    }
+
+
+def _feed_plans(p: Dict[str, Any]) -> List[Dict[str, Any]]:
+    plans = [x for x in (_parse_plan(r) for r in (p.get("feed_plan") or [])) if x]
+    return sorted(plans, key=lambda x: x["time"])
+
+
+def _next_feed(p: Dict[str, Any]) -> Optional[datetime]:
+    """Next scheduled meal as an aware datetime (from next_feed_plan)."""
+    if p.get("next_feed_switch") is False:
+        return None
+    plan = _parse_plan(p.get("next_feed_plan"))
+    if not plan:
+        return None
+    hour, minute = plan["_utc_hm"]
+    now_utc = dt_util.utcnow()
+    at = now_utc.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if at <= now_utc:
+        at += timedelta(days=1)
+    return at
+
+
+def _desiccant_left_days(p: Dict[str, Any]) -> Any:
+    info = p.get("desiccant_info")
+    if not isinstance(info, dict):
+        return info
+    if info.get("left_days") is not None:
+        return info.get("left_days")
+    exp = info.get("expire_timestamp")
+    if not exp:
+        return None
+    return max(0, math.ceil((float(exp) - dt_util.utcnow().timestamp()) / 86400))
+
 
 SENSOR_DESCRIPTIONS: List[HomerunSensorEntityDescription] = [
     HomerunSensorEntityDescription(
@@ -157,11 +222,22 @@ SENSOR_DESCRIPTIONS: List[HomerunSensorEntityDescription] = [
         entity_category=EntityCategory.DIAGNOSTIC,
         native_unit_of_measurement=UnitOfTime.DAYS,
         icon="mdi:calendar-clock",
-        value_fn=lambda p: (
-            p["desiccant_info"].get("left_days")
-            if isinstance(p.get("desiccant_info"), dict)
-            else p.get("desiccant_info")
-        ),
+        value_fn=_desiccant_left_days,
+    ),
+    HomerunSensorEntityDescription(
+        key="feed_plan",
+        name="喂食计划",
+        property_key="feed_plan",
+        icon="mdi:calendar-clock-outline",
+        value_fn=lambda p: len([x for x in _feed_plans(p) if x["enabled"]]),
+    ),
+    HomerunSensorEntityDescription(
+        key="next_feed",
+        name="下一餐",
+        property_key="next_feed_plan",
+        icon="mdi:clock-outline",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_next_feed,
     ),
     HomerunSensorEntityDescription(
         key="exception_messages",
@@ -224,8 +300,29 @@ class HomerunSensor(HomerunBaseEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
-        """Expose the full active warning list for the exception sensor."""
-        if self.entity_description.key != "exception_messages":
+        """Expose extra detail for list-like sensors."""
+        key = self.entity_description.key
+        if key == "feed_plan":
+            plans = _feed_plans(self.properties)
+            return {
+                "plans": [{k: v for k, v in x.items() if not k.startswith("_")} for x in plans],
+                "summary": "、".join(f"{x['time']}×{x['portion']}" for x in plans if x["enabled"]),
+            }
+        if key == "next_feed":
+            plan = _parse_plan(self.properties.get("next_feed_plan"))
+            return {"portion": plan["portion"]} if plan else {}
+        if key == "desiccant_info":
+            info = self.properties.get("desiccant_info")
+            if isinstance(info, dict):
+                out = {}
+                for k in ("expire_timestamp", "replace_timestamp"):
+                    if info.get(k):
+                        out[k.replace("_timestamp", "")] = dt_util.as_local(
+                            dt_util.utc_from_timestamp(float(info[k]))
+                        ).isoformat()
+                return out
+            return {}
+        if key != "exception_messages":
             return {}
 
         items = self.properties.get("exception_messages") or []

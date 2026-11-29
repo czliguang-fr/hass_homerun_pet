@@ -862,6 +862,26 @@ class HomerunApiClient:
             _LOGGER.error("Service OTAP invocation failed for %s (%s): %s", service_id, act_ident, err)
             return False
 
+    async def async_get_maintenances(self, device_serial: str) -> Dict[str, Dict[str, Any]]:
+        """Maintenance counters (desiccant, bin cleaning, IR lens wipe) keyed by item."""
+        try:
+            data = await self._request_app("GET", f"/v1/devices/{device_serial}/maintenances")
+        except HomerunAuthError:
+            raise
+        except Exception as err:
+            _LOGGER.debug("Maintenance read failed for %s: %s", device_serial, err)
+            return {}
+        if not isinstance(data, list):
+            return {}
+        return {str(m.get("item")): m for m in data if isinstance(m, dict) and m.get("item")}
+
+    async def async_reset_maintenance(self, device_serial: str, item: str, set_day: int) -> bool:
+        """Mark a maintenance item done (what the app's "reset" buttons do)."""
+        await self._request_app(
+            "PUT", f"/v1/devices/{device_serial}/maintenances/{item}", {"set_day": int(set_day)}
+        )
+        return True
+
     async def async_get_device_dynamics(
         self, device_serial: str, do_date: str, page: int = 1, limit: int = 50
     ) -> List[Dict[str, Any]]:
